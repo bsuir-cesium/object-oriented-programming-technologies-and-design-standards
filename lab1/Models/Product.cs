@@ -2,7 +2,6 @@ using ElectronicsStore.Exceptions;
 
 namespace ElectronicsStore.Models;
 
-[Serializable]
 public abstract class Product
 {
     private static int _nextId = 1;
@@ -40,7 +39,7 @@ public abstract class Product
     }
 
     protected Product(string name, decimal price, Manufacturer manufacturer)
-    {
+    {   
         _id = _nextId++;
         Name = name;
         Price = price;
@@ -62,12 +61,6 @@ public abstract class Product
         if (percent < 1 || percent > 99)
             throw new InvalidDiscountException(percent);
         return Price - Price * percent / 100m;
-    }
-
-    [Obsolete("Используйте GetInfo() вместо Describe().")]
-    public string Describe()
-    {
-        return $"{Name} от {Manufacturer.Name}";
     }
 
     public override string ToString() => GetInfo();
