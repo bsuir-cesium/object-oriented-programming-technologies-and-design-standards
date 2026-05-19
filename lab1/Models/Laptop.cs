@@ -1,5 +1,8 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 using ElectronicsStore.Attributes;
 using ElectronicsStore.Exceptions;
+using ElectronicsStore.Factories;
 
 namespace ElectronicsStore.Models;
 
@@ -10,6 +13,7 @@ public class Laptop : ElectronicDevice
     private double _screenSizeInches;
     private bool _hasTouchScreen;
 
+    [JsonPropertyName("ram")]
     public int RamGb
     {
         get => _ramGb;
@@ -18,6 +22,7 @@ public class Laptop : ElectronicDevice
             : throw new ArgumentOutOfRangeException(nameof(value), "ОЗУ должно быть больше 0.");
     }
 
+    [JsonPropertyName("screen")]
     public double ScreenSizeInches
     {
         get => _screenSizeInches;
@@ -26,6 +31,7 @@ public class Laptop : ElectronicDevice
             : throw new ArgumentOutOfRangeException(nameof(value), "Диагональ экрана должна быть больше 0.");
     }
 
+    [JsonPropertyName("touch")]
     public bool HasTouchScreen
     {
         get => _hasTouchScreen;
@@ -34,8 +40,8 @@ public class Laptop : ElectronicDevice
 
     public Laptop(string name, decimal price, Manufacturer manufacturer,
         int warrantyMonths, double powerConsumptionWatts,
-        int ramGb, double screenSizeInches, bool hasTouchScreen)
-        : base(name, price, manufacturer, warrantyMonths, powerConsumptionWatts)
+        int ramGb, double screenSizeInches, bool hasTouchScreen, int id = 0)
+        : base(id, name, price, manufacturer, warrantyMonths, powerConsumptionWatts)
     {
         RamGb = ramGb;
         ScreenSizeInches = screenSizeInches;
@@ -66,5 +72,28 @@ public class Laptop : ElectronicDevice
         if (effectivePercent < percent)
             Console.WriteLine($"  Максимальная скидка на ноутбуки — 30%. Применено: {effectivePercent}%");
         return Price - Price * effectivePercent / 100m;
+    }
+}
+
+internal static class LaptopRegistration
+{
+    [ModuleInitializer]
+    public static void Register()
+    {
+        ProductFactory.Instance.RegisterType("Ноутбук",
+            p => new Laptop(
+                p.Get<string>("name"), p.Get<decimal>("price"),
+                new Manufacturer(p.Get<string>("manufacturer"), p.Get<string>("country")),
+                p.Get<int>("warranty"), p.Get<double>("power"),
+                p.Get<int>("ram"), p.Get<double>("screen"),
+                p.Get<bool>("touch"),
+                p.TryGet("id", 0)),
+            [
+                new("warranty", "Гарантия (мес.)", FieldType.Int,    "WarrantyMonths"),
+                new("power",    "Мощность (W)",    FieldType.Double,  "PowerConsumptionWatts"),
+                new("ram",      "ОЗУ (GB)",        FieldType.Int,     "RamGb"),
+                new("screen",   "Диагональ (дюймы)", FieldType.Double,"ScreenSizeInches"),
+                new("touch",    "Сенсорный экран", FieldType.Bool,    "HasTouchScreen"),
+            ]);
     }
 }

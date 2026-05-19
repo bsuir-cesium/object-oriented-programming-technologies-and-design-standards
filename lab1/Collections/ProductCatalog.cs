@@ -76,4 +76,11 @@ public class ProductCatalog
     }
 
     public List<Product> GetAll() => new(_products);
+
+    public void ReplaceAll(IEnumerable<Product> products)
+    {
+        _products.Clear();
+        foreach (var p in products)
+            _products.Add(p);
+    }
 }
