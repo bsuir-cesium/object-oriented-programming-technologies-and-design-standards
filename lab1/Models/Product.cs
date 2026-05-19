@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ElectronicsStore.Exceptions;
 
 namespace ElectronicsStore.Models;
@@ -11,8 +12,10 @@ public abstract class Product
     private decimal _price;
     private Manufacturer _manufacturer = null!;
 
+    [JsonPropertyName("id")]
     public int Id => _id;
 
+    [JsonPropertyName("name")]
     public string Name
     {
         get => _name;
@@ -21,6 +24,7 @@ public abstract class Product
             : throw new ArgumentException("Название продукта не может быть пустым.");
     }
 
+    [JsonPropertyName("price")]
     public decimal Price
     {
         get => _price;
@@ -32,15 +36,24 @@ public abstract class Product
         }
     }
 
+    [JsonPropertyName("manufacturer")]
     public Manufacturer Manufacturer
     {
         get => _manufacturer;
         set => _manufacturer = value ?? throw new ArgumentNullException(nameof(value));
     }
 
-    protected Product(string name, decimal price, Manufacturer manufacturer)
-    {   
-        _id = _nextId++;
+    protected Product(int id, string name, decimal price, Manufacturer manufacturer)
+    {
+        if (id > 0)
+        {
+            _id = id;
+            if (id >= _nextId) _nextId = id + 1;
+        }
+        else
+        {
+            _id = _nextId++;
+        }
         Name = name;
         Price = price;
         Manufacturer = manufacturer;

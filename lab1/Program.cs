@@ -2,7 +2,11 @@ using System.Reflection;
 using ElectronicsStore.Attributes;
 using ElectronicsStore.Collections;
 using ElectronicsStore.Exceptions;
+using ElectronicsStore.Factories;
 using ElectronicsStore.Models;
+using ElectronicsStore.Plugins;
+using ElectronicsStore.Serialization;
+using ElectronicsStore.Services;
 
 namespace ElectronicsStore;
 
@@ -10,8 +14,12 @@ class Program
 {
     static void Main(string[] args)
     {
+        PluginLoader.LoadFrom(Path.Combine(AppContext.BaseDirectory, "plugins"));
+
         var catalog = new ProductCatalog();
         SeedCatalog(catalog);
+
+        IProductService productService = new ProductService(catalog);
 
         while (true)
         {
@@ -23,15 +31,20 @@ class Program
             {
                 switch (input)
                 {
-                    case "1": ShowAllProducts(catalog); break;
-                    case "2": ShowByType(catalog); break;
-                    case "3": AddProduct(catalog); break;
-                    case "4": FindByName(catalog); break;
-                    case "5": FindByIndex(catalog); break;
-                    case "6": RemoveProduct(catalog); break;
-                    case "7": CalculateDiscount(catalog); break;
-                    case "8": FindMostExpensive(catalog); break;
+                    case "1": ShowAllProducts(productService); break;
+                    case "2": ShowByType(productService); break;
+                    case "3": AddProduct(productService); break;
+                    case "4": FindByName(productService); break;
+                    case "5": FindByIndex(productService); break;
+                    case "6": RemoveProduct(productService); break;
+                    case "7": CalculateDiscount(productService); break;
+                    case "8": FindMostExpensive(productService); break;
                     case "9": ShowCategories(); break;
+                    case "10": EditProduct(productService); break;
+                    case "a": case "A": SaveCatalogText(productService.Catalog); break;
+                    case "b": case "B": LoadCatalogText(productService.Catalog); break;
+                    case "c": case "C": SaveCatalogJson(productService.Catalog); break;
+                    case "d": case "D": LoadCatalogJson(productService.Catalog); break;
                     case "0":
                         GC.Collect();
                         GC.WaitForPendingFinalizers();
@@ -62,6 +75,10 @@ class Program
             {
                 Console.WriteLine($"  Дубликат: {ex.Message}");
             }
+            catch (ArgumentException ex)
+            {
+                Console.WriteLine($"  Ошибка данных: {ex.Message}");
+            }
             catch (Exception ex)
             {
                 Console.WriteLine($"  Ошибка: {ex.Message}");
@@ -81,12 +98,19 @@ class Program
         Console.WriteLine("║  1.  Показать все продукты                   ║");
         Console.WriteLine("║  2.  Показать продукты по типу               ║");
         Console.WriteLine("║  3.  Добавить продукт                        ║");
-        Console.WriteLine("║  4.  Найти по имени (индексатор)             ║");
-        Console.WriteLine("║  5.  Найти по индексу (индексатор)           ║");
+        Console.WriteLine("║  4.  Найти по имени                          ║");
+        Console.WriteLine("║  5.  Найти по индексу                        ║");
         Console.WriteLine("║  6.  Удалить продукт по ID                   ║");
         Console.WriteLine("║  7.  Рассчитать скидку                       ║");
         Console.WriteLine("║  8.  Найти самый дорогой продукт             ║");
         Console.WriteLine("║  9.  Показать категории (рефлексия)          ║");
+        Console.WriteLine("║ 10.  Редактировать товар                     ║");
+        Console.WriteLine("╠══════════════════════════════════════════════╣");
+        Console.WriteLine("║  A.  Сохранить каталог (текст)               ║");
+        Console.WriteLine("║  B.  Загрузить каталог (текст)               ║");
+        Console.WriteLine("║  C.  Сохранить каталог (JSON)                ║");
+        Console.WriteLine("║  D.  Загрузить каталог (JSON)                ║");
+        Console.WriteLine("╠══════════════════════════════════════════════╣");
         Console.WriteLine("║  0.  Выход                                   ║");
         Console.WriteLine("╚══════════════════════════════════════════════╝");
     }
@@ -112,53 +136,66 @@ class Program
             "Смартфон", "Белый", true, false));
     }
 
-    static void ShowAllProducts(ProductCatalog catalog)
+    static void ShowAllProducts(IProductService service)
     {
         Console.WriteLine("\n=== Все продукты ===\n");
-        catalog.DisplayAll();
+        var products = service.GetAllProducts();
+        if (products.Count == 0)
+            throw new EmptyCatalogException();
+
+        foreach (var p in products)
+            Console.WriteLine($"  {p.GetInfo()}\n");
     }
 
-    static void ShowByType(ProductCatalog catalog)
+    static void ShowByType(IProductService service)
     {
         Console.WriteLine("\n=== Продукты по типу ===");
-        Console.WriteLine("  1. Ноутбуки");
-        Console.WriteLine("  2. Смартфоны");
-        Console.WriteLine("  3. Наушники");
+
+        var types = ProductFactory.Instance.AvailableTypes();
+        for (int i = 0; i < types.Count; i++)
+            Console.WriteLine($"  {i + 1}. {types[i]}");
+
         Console.Write("Выберите тип: ");
-        string? choice = Console.ReadLine();
+        if (!int.TryParse(Console.ReadLine(), out int choice) || choice < 1 || choice > types.Count)
+        {
+            Console.WriteLine("  Неверный тип.");
+            return;
+        }
+
+        string selectedCategory = types[choice - 1];
+        var productType = AppDomain.CurrentDomain.GetAssemblies()
+            .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
+            .FirstOrDefault(t => t.GetCustomAttribute<ProductCategoryAttribute>()?.Category == selectedCategory
+                              && !t.IsAbstract);
+
+        if (productType == null) { Console.WriteLine("  Тип не найден."); return; }
 
         Console.WriteLine();
-        switch (choice)
+        var filtered = service.GetAllProducts().Where(p => productType.IsInstanceOfType(p)).ToList();
+        if (filtered.Count == 0)
         {
-            case "1":
-                var laptops = catalog.GetByType<Laptop>();
-                if (laptops.Count == 0) { Console.WriteLine("  Ноутбуков нет."); break; }
-                laptops.ForEach(l => Console.WriteLine($"  {l.GetInfo()}\n"));
-                break;
-            case "2":
-                var phones = catalog.GetByType<Smartphone>();
-                if (phones.Count == 0) { Console.WriteLine("  Смартфонов нет."); break; }
-                phones.ForEach(p => Console.WriteLine($"  {p.GetInfo()}\n"));
-                break;
-            case "3":
-                var headphones = catalog.GetByType<Headphones>();
-                if (headphones.Count == 0) { Console.WriteLine("  Наушников нет."); break; }
-                headphones.ForEach(h => Console.WriteLine($"  {h.GetInfo()}\n"));
-                break;
-            default:
-                Console.WriteLine("  Неверный тип.");
-                break;
+            Console.WriteLine($"  Продуктов типа \"{selectedCategory}\" нет.");
+            return;
         }
+        filtered.ForEach(p => Console.WriteLine($"  {p.GetInfo()}\n"));
     }
 
-    static void AddProduct(ProductCatalog catalog)
+    static void AddProduct(IProductService service)
     {
         Console.WriteLine("\n=== Добавить продукт ===");
-        Console.WriteLine("  1. Ноутбук");
-        Console.WriteLine("  2. Смартфон");
-        Console.WriteLine("  3. Наушники");
+
+        var types = ProductFactory.Instance.AvailableTypes();
+        for (int i = 0; i < types.Count; i++)
+            Console.WriteLine($"  {i + 1}. {types[i]}");
+
         Console.Write("Выберите тип: ");
-        string? type = Console.ReadLine();
+        if (!int.TryParse(Console.ReadLine(), out int choice) || choice < 1 || choice > types.Count)
+        {
+            Console.WriteLine("  Неверный тип.");
+            return;
+        }
+
+        string typeName = types[choice - 1];
 
         Console.Write("Название: ");
         string name = Console.ReadLine() ?? "";
@@ -168,87 +205,69 @@ class Program
         string mfName = Console.ReadLine() ?? "";
         Console.Write("Страна производителя: ");
         string mfCountry = Console.ReadLine() ?? "";
-        var manufacturer = new Manufacturer(mfName, mfCountry);
 
-        switch (type)
+        var p = new ProductParams();
+        p.Set("name", name);
+        p.Set("price", price);
+        p.Set("manufacturer", mfName);
+        p.Set("country", mfCountry);
+
+        foreach (var field in ProductFactory.Instance.FieldsFor(typeName))
         {
-            case "1":
-                Console.Write("Гарантия (мес.): ");
-                int warranty = int.Parse(Console.ReadLine() ?? "0");
-                Console.Write("Мощность (W): ");
-                double power = double.Parse(Console.ReadLine() ?? "0");
-                Console.Write("ОЗУ (GB): ");
-                int ram = int.Parse(Console.ReadLine() ?? "0");
-                Console.Write("Диагональ экрана (дюймы): ");
-                double screen = double.Parse(Console.ReadLine() ?? "0");
-                Console.Write("Сенсорный экран (да/нет): ");
-                bool touch = Console.ReadLine()?.ToLower() == "да";
-                catalog.Add(new Laptop(name, price, manufacturer, warranty, power, ram, screen, touch));
-                Console.WriteLine("  Ноутбук добавлен!");
-                break;
-            case "2":
-                Console.Write("Гарантия (мес.): ");
-                int wPhone = int.Parse(Console.ReadLine() ?? "0");
-                Console.Write("Мощность (W): ");
-                double pPhone = double.Parse(Console.ReadLine() ?? "0");
-                Console.Write("Память (GB): ");
-                int storage = int.Parse(Console.ReadLine() ?? "0");
-                Console.Write("NFC (да/нет): ");
-                bool nfc = Console.ReadLine()?.ToLower() == "да";
-                catalog.Add(new Smartphone(name, price, manufacturer, wPhone, pPhone, storage, nfc));
-                Console.WriteLine("  Смартфон добавлен!");
-                break;
-            case "3":
-                Console.Write("Совместимость: ");
-                string compat = Console.ReadLine() ?? "";
-                Console.Write("Цвет: ");
-                string color = Console.ReadLine() ?? "";
-                Console.Write("Беспроводные (да/нет): ");
-                bool wireless = Console.ReadLine()?.ToLower() == "да";
-                Console.Write("Шумоподавление (да/нет): ");
-                bool anc = Console.ReadLine()?.ToLower() == "да";
-                catalog.Add(new Headphones(name, price, manufacturer, compat, color, wireless, anc));
-                Console.WriteLine("  Наушники добавлены!");
-                break;
-            default:
-                Console.WriteLine("  Неверный тип.");
-                break;
+            if (field.Type == FieldType.Bool)
+            {
+                Console.Write($"{field.Label} (да/нет): ");
+                p.Set(field.Key, Console.ReadLine()?.ToLower() == "да");
+            }
+            else
+            {
+                Console.Write($"{field.Label}: ");
+                string input = Console.ReadLine() ?? "";
+                object value = field.Type switch
+                {
+                    FieldType.Int => int.Parse(input),
+                    FieldType.Double => double.Parse(input),
+                    _ => input,
+                };
+                p.Set(field.Key, value);
+            }
         }
+
+        service.AddProduct(ProductFactory.Instance.Create(typeName, p));
+        Console.WriteLine("  Продукт добавлен!");
     }
 
-    static void FindByName(ProductCatalog catalog)
+    static void FindByName(IProductService service)
     {
         Console.Write("\nВведите название продукта: ");
         string name = Console.ReadLine() ?? "";
-        var product = catalog[name];
+        var product = service.GetProductByName(name);
         Console.WriteLine($"\n  Найден: {product.GetInfo()}");
     }
 
-    static void FindByIndex(ProductCatalog catalog)
+    static void FindByIndex(IProductService service)
     {
-        Console.Write($"\nВведите индекс (0–{catalog.Count - 1}): ");
+        Console.Write($"\nВведите индекс (0–{service.GetAllProducts().Count - 1}): ");
         int index = int.Parse(Console.ReadLine() ?? "-1");
-        var product = catalog[index];
+        var product = service.GetProductByIndex(index);
         Console.WriteLine($"\n  Найден: {product.GetInfo()}");
     }
 
-    static void RemoveProduct(ProductCatalog catalog)
+    static void RemoveProduct(IProductService service)
     {
         Console.Write("\nВведите ID продукта для удаления: ");
         int id = int.Parse(Console.ReadLine() ?? "0");
-        catalog.Remove(id);
+        service.RemoveProduct(id);
         Console.WriteLine($"  Продукт с ID={id} удалён.");
         GC.Collect();
         GC.WaitForPendingFinalizers();
     }
 
-    static void CalculateDiscount(ProductCatalog catalog)
+    static void CalculateDiscount(IProductService service)
     {
         Console.Write("\nВведите ID продукта: ");
         int id = int.Parse(Console.ReadLine() ?? "0");
-        var products = catalog.GetAll();
-        var product = products.FirstOrDefault(p => p.Id == id)
-            ?? throw new ProductNotFoundException($"Продукт с ID={id} не найден.");
+        var product = service.GetProductById(id);
 
         Console.Write("Введите процент скидки (1–99): ");
         int percent = int.Parse(Console.ReadLine() ?? "0");
@@ -259,25 +278,93 @@ class Program
         Console.WriteLine($"  Цена со скидкой: {newPrice:C}");
     }
 
-    static void FindMostExpensive(ProductCatalog catalog)
+    static void FindMostExpensive(IProductService service)
     {
-        var product = catalog.FindMostExpensive();
+        var products = service.GetAllProducts();
+        if (products.Count == 0) throw new EmptyCatalogException();
+        var product = products.OrderByDescending(p => p.Price).First();
+
         Console.WriteLine($"\n  Самый дорогой продукт:");
         Console.WriteLine($"  {product.GetInfo()}");
+    }
+
+    static void EditProduct(IProductService service)
+    {
+        Console.WriteLine("\n=== Редактировать продукт ===");
+        var products = service.GetAllProducts();
+        if (products.Count == 0) throw new EmptyCatalogException();
+
+        Console.Write("Введите ID продукта: ");
+        if (!int.TryParse(Console.ReadLine(), out int id))
+        {
+            Console.WriteLine("  Неверный ID.");
+            return;
+        }
+
+        var product = service.GetProductById(id);
+        Console.WriteLine($"\nВыбран: {product.Name} (Тип: {product.GetType().Name})");
+
+        var properties = product.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.CanWrite && p.Name != "Id" && p.PropertyType != typeof(Manufacturer))
+            .ToList();
+
+        Console.WriteLine("\nДоступные для изменения свойства:");
+        for (int i = 0; i < properties.Count; i++)
+        {
+            var p = properties[i];
+            var val = p.GetValue(product);
+            Console.WriteLine($"  {i + 1}. {p.Name} (Текущее значение: {val})");
+        }
+
+        Console.Write("\nВыберите номер свойства: ");
+        if (!int.TryParse(Console.ReadLine(), out int propIndex) || propIndex < 1 || propIndex > properties.Count)
+        {
+            Console.WriteLine("  Неверный номер свойства.");
+            return;
+        }
+
+        string propName = properties[propIndex - 1].Name;
+
+        Console.Write($"Введите новое значение для {propName}: ");
+        string newValue = Console.ReadLine() ?? "";
+
+        service.EditProductProperty(id, propName, newValue);
+        Console.WriteLine("  Свойство успешно обновлено!");
+    }
+
+    static void SaveCatalogText(ProductCatalog catalog)
+    {
+        CatalogTextSerializer.Save(catalog, "catalog.txt");
+        Console.WriteLine("  Каталог сохранён в catalog.txt");
+    }
+
+    static void LoadCatalogText(ProductCatalog catalog)
+    {
+        var products = CatalogTextSerializer.Load("catalog.txt");
+        catalog.ReplaceAll(products);
+        Console.WriteLine($"  Загружено {products.Count} товаров из catalog.txt");
+    }
+
+    static void SaveCatalogJson(ProductCatalog catalog)
+    {
+        CatalogJsonSerializer.Save(catalog, "catalog.json");
+        Console.WriteLine("  Каталог сохранён в catalog.json");
+    }
+
+    static void LoadCatalogJson(ProductCatalog catalog)
+    {
+        var products = CatalogJsonSerializer.Load("catalog.json");
+        catalog.ReplaceAll(products);
+        Console.WriteLine($"  Загружено {products.Count} товаров из catalog.json");
     }
 
     static void ShowCategories()
     {
         Console.WriteLine("\n=== Категории продуктов (рефлексия) ===\n");
 
-        Type[] types =
-        [
-            typeof(ElectronicDevice),
-            typeof(Accessory),
-            typeof(Laptop),
-            typeof(Smartphone),
-            typeof(Headphones)
-        ];
+        var types = AppDomain.CurrentDomain.GetAssemblies()
+            .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
+            .Where(t => typeof(Product).IsAssignableFrom(t) && t != typeof(Product));
 
         foreach (var type in types)
         {
@@ -292,5 +379,4 @@ class Program
             }
         }
     }
-
 }
